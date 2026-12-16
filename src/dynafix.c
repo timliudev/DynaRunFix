@@ -1895,11 +1895,18 @@ static BOOL is_main_form(HWND h, BOOL any)
 // DynaRun restores each form's saved Left/Top (VB6 registry settings). After a monitor layout change the saved position can lie
 // outside every monitor (negative coordinates of a monitor that is gone), and the form then opens invisibly. When a top-level
 // VB form has just been shown and its rect meets no monitor, it is moved (same size, shrunk only if larger than the work area)
-// to the middle of the work area of the monitor of its owner, else of the main form, else the primary one. Windows partly
+// to the middle of the work area of the monitor of its owner, else of the main form, else the primary one. Every VB form is owned by the
+// hidden zero-size ThunderRT6Main window; the main form is a form owned by that (or by nothing), a dialog is owned by a form. Windows partly
 // on a monitor are left alone. Nothing is written to the registry: DynaRun saves the new position itself when the form unloads.
 // DYNAFIX_ONSCREEN=0 switches it off. Done after the show (RetProc): the form is moved with SetWindowPos, no WINDOWPOS is edited.
 static BOOL g_onscreen = TRUE;
 static HWND g_mainform;
+
+static BOOL is_vbform(HWND h)
+{
+    char cls[32];
+    return GetClassNameA(h, cls, sizeof(cls)) && !lstrcmpA(cls, "ThunderRT6FormDC");
+}
 
 static void rescue_offscreen(HWND h)
 {
@@ -1911,12 +1918,22 @@ static void rescue_offscreen(HWND h)
     w = r.right - r.left; hh = r.bottom - r.top;
     if (w <= 0 || hh <= 0) return;
     if (MonitorFromRect(&r, MONITOR_DEFAULTTONULL)) {
-        if (!GetWindow(h, GW_OWNER)) g_mainform = h;   // a form on screen without an owner: the main form
+        // A form on screen that is not owned by another form (its owner is the hidden ThunderRT6Main window, or none): the main form.
+        // With several, the largest one counts; a stale one (gone, hidden, minimized) is replaced.
+        o = GetWindow(h, GW_OWNER);
+        if (!o || !is_vbform(o)) {
+            RECT g;
+            if (!g_mainform || !IsWindowVisible(g_mainform) || IsIconic(g_mainform) || !GetWindowRect(g_mainform, &g)
+                || (long)(r.right - r.left) * (r.bottom - r.top) >= (long)(g.right - g.left) * (g.bottom - g.top))
+                g_mainform = h;
+        }
         return;
     }
+    // the owner's monitor, if the owner is a visible VB form with a real size (the hidden zero-size ThunderRT6Main is skipped)
     o = GetWindow(h, GW_OWNER);
-    if (o && !IsIconic(o) && GetWindowRect(o, &mon)) m = MonitorFromRect(&mon, MONITOR_DEFAULTTONULL);
-    if (!m && g_mainform && g_mainform != h && IsWindow(g_mainform) && !IsIconic(g_mainform) && GetWindowRect(g_mainform, &mon))
+    if (o && is_vbform(o) && IsWindowVisible(o) && !IsIconic(o) && GetWindowRect(o, &mon) && mon.right > mon.left && mon.bottom > mon.top)
+        m = MonitorFromRect(&mon, MONITOR_DEFAULTTONULL);
+    if (!m && g_mainform && g_mainform != h && IsWindowVisible(g_mainform) && !IsIconic(g_mainform) && GetWindowRect(g_mainform, &mon))
         m = MonitorFromRect(&mon, MONITOR_DEFAULTTONULL);
     if (!m) { POINT pt = { 0, 0 }; m = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY); }
     if (!work_area(m, &wa, &mon)) return;
