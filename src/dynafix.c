@@ -1780,10 +1780,13 @@ static void set_ui_font(HWND h, HFONT f, LPARAM redraw)
     g_settingfont = FALSE;
 }
 
+static void rescue_offscreen(HWND h);
+
 static LRESULT CALLBACK RetProc(int code, WPARAM w, LPARAM l)
 {
     if (code == HC_ACTION) {
         CWPRETSTRUCT *c = (CWPRETSTRUCT *)l;
+        if (c->message == WM_SHOWWINDOW && c->wParam) rescue_offscreen(c->hwnd);
         if (c->message == WM_SETFONT && c->wParam && !g_fontoff) set_ui_font(c->hwnd, (HFONT)c->wParam, c->lParam);
     }
     return CallNextHookEx(NULL, code, w, l);
@@ -1887,6 +1890,46 @@ static BOOL is_main_form(HWND h, BOOL any)
 }
 
 #include "dynafix_screen.inc.c"
+
+// ---- pull a form that is entirely outside every monitor back on screen ----
+// DynaRun restores each form's saved Left/Top (VB6 registry settings). After a monitor layout change the saved position can lie
+// outside every monitor (negative coordinates of a monitor that is gone), and the form then opens invisibly. When a top-level
+// VB form has just been shown and its rect meets no monitor, it is moved (same size, shrunk only if larger than the work area)
+// to the middle of the work area of the monitor of its owner, else of the main form, else the primary one. Windows partly
+// on a monitor are left alone. Nothing is written to the registry: DynaRun saves the new position itself when the form unloads.
+// DYNAFIX_ONSCREEN=0 switches it off. Done after the show (RetProc): the form is moved with SetWindowPos, no WINDOWPOS is edited.
+static BOOL g_onscreen = TRUE;
+static HWND g_mainform;
+
+static void rescue_offscreen(HWND h)
+{
+    static BOOL busy;
+    RECT r, wa, mon; HMONITOR m = NULL; HWND o; int w, hh, x, y; char cls[32], cap[48], line[200]; WCHAR wc[24];
+    if (!g_onscreen || busy || (GetWindowLongA(h, GWL_STYLE) & WS_CHILD)) return;
+    if (!GetClassNameA(h, cls, sizeof(cls)) || lstrcmpA(cls, "ThunderRT6FormDC")) return;
+    if (IsIconic(h) || IsZoomed(h) || !GetWindowRect(h, &r)) return;
+    w = r.right - r.left; hh = r.bottom - r.top;
+    if (w <= 0 || hh <= 0) return;
+    if (MonitorFromRect(&r, MONITOR_DEFAULTTONULL)) {
+        if (!GetWindow(h, GW_OWNER)) g_mainform = h;   // a form on screen without an owner: the main form
+        return;
+    }
+    o = GetWindow(h, GW_OWNER);
+    if (o && !IsIconic(o) && GetWindowRect(o, &mon)) m = MonitorFromRect(&mon, MONITOR_DEFAULTTONULL);
+    if (!m && g_mainform && g_mainform != h && IsWindow(g_mainform) && !IsIconic(g_mainform) && GetWindowRect(g_mainform, &mon))
+        m = MonitorFromRect(&mon, MONITOR_DEFAULTTONULL);
+    if (!m) { POINT pt = { 0, 0 }; m = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY); }
+    if (!work_area(m, &wa, &mon)) return;
+    if (w > wa.right - wa.left) w = wa.right - wa.left;
+    if (hh > wa.bottom - wa.top) hh = wa.bottom - wa.top;
+    x = wa.left + (wa.right - wa.left - w) / 2; y = wa.top + (wa.bottom - wa.top - hh) / 2;
+    wc[0] = 0; GetWindowTextW(h, wc, 24); w2u(cap, sizeof(cap), wc);
+    wsprintfA(line, "'%s' %d,%d %dx%d -> %d,%d %dx%d", cap, r.left, r.top, r.right - r.left, r.bottom - r.top, x, y, w, hh);
+    busy = TRUE;
+    SetWindowPos(h, NULL, x, y, w, hh, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    busy = FALSE;
+    logf("off-screen form moved back: %s %s %u\r\n", (DWORD)(UINT_PTR)cls, (DWORD)(UINT_PTR)line, 0);
+}
 
 static void patch_vb_screen(void)
 {
@@ -2115,6 +2158,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID p)
         if (noappid) logf("DYNAFIX_NOAPPID=1: the explicit AppUserModelID is not set %u %u %u\r\n", 0, 0, 0);
         if (GetEnvironmentVariableW(L"DYNAFIX_FONT", g_fontW, LF_FACESIZE) >= LF_FACESIZE) g_fontW[0] = 0;
         g_fullscreen = env_flag("DYNAFIX_FULLSCREEN", '1');
+        if (env_flag("DYNAFIX_ONSCREEN", '0')) g_onscreen = FALSE;
         { char v[8]; DWORD n = GetEnvironmentVariableA("DYNAFIX_WORKAREA", v, sizeof(v)); g_waclip = df_env_word(v, n, sizeof(v), "clip"); }
         { long n;
           if (env_flag("DYNAFIX_CONNHINT", '0')) g_hints = FALSE;
