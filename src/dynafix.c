@@ -1894,10 +1894,10 @@ static BOOL is_main_form(HWND h, BOOL any)
 // ---- pull a form that is entirely outside every monitor back on screen ----
 // DynaRun restores each form's saved Left/Top (VB6 registry settings). After a monitor layout change the saved position can lie
 // outside every monitor (negative coordinates of a monitor that is gone), and the form then opens invisibly. When a top-level
-// VB form has just been shown and its rect meets no monitor, it is moved (same size, shrunk only if larger than the work area)
+// VB form has just been shown and cannot be reached (its title-bar strip, see on_screen_strip, is not on any monitor), it is moved (same size, shrunk only if larger than the work area)
 // to the middle of the work area of the monitor of its owner, else of the main form, else the primary one. Every VB form is owned by the
-// hidden zero-size ThunderRT6Main window; the main form is a form owned by that (or by nothing), a dialog is owned by a form. Windows partly
-// on a monitor are left alone. Nothing is written to the registry: DynaRun saves the new position itself when the form unloads.
+// hidden zero-size ThunderRT6Main window; the main form is a form owned by that (or by nothing), a dialog is owned by a form. Windows whose
+// title bar can still be grabbed are left alone. Nothing is written to the registry: DynaRun saves the new position itself when the form unloads.
 // DYNAFIX_ONSCREEN=0 switches it off. Done after the show (RetProc): the form is moved with SetWindowPos, no WINDOWPOS is edited.
 static BOOL g_onscreen = TRUE;
 static HWND g_mainform;
@@ -1908,16 +1908,33 @@ static BOOL is_vbform(HWND h)
     return GetClassNameA(h, cls, sizeof(cls)) && !lstrcmpA(cls, "ThunderRT6FormDC");
 }
 
+// Reachable: the strip at the top of the window (caption + sizing frame, at least 8 px) meets a monitor by at least 48 px horizontally
+// (the whole strip width if the window is narrower) and 8 px vertically (the strip height if smaller), so the title bar can be grabbed.
+static BOOL strip_reachable(const RECT *r)
+{
+    RECT s, i; MONITORINFO mi; HMONITOR m; int sh, sw, needx, needy;
+    sh = GetSystemMetrics(SM_CYCAPTION) + GetSystemMetrics(SM_CYFRAME);
+    if (sh < 8) sh = 8;
+    if (sh > r->bottom - r->top) sh = r->bottom - r->top;
+    s.left = r->left; s.right = r->right; s.top = r->top; s.bottom = r->top + sh;
+    sw = s.right - s.left;
+    needx = sw < 48 ? sw : 48; needy = sh < 8 ? sh : 8;
+    m = MonitorFromRect(&s, MONITOR_DEFAULTTONEAREST);
+    mi.cbSize = sizeof(mi);
+    if (!m || !GetMonitorInfoA(m, &mi) || !IntersectRect(&i, &s, &mi.rcMonitor)) return FALSE;
+    return i.right - i.left >= needx && i.bottom - i.top >= needy;
+}
+
 static void rescue_offscreen(HWND h)
 {
     static BOOL busy;
-    RECT r, wa, mon; HMONITOR m = NULL; HWND o; int w, hh, x, y; char cls[32], cap[48], line[200]; WCHAR wc[24];
+    RECT r, wa, mon; HMONITOR m = NULL; HWND o; int w, hh, x, y; char cls[32], cap[48], line[200]; WCHAR wc[24]; BOOL ok; DWORD err;
     if (!g_onscreen || busy || (GetWindowLongA(h, GWL_STYLE) & WS_CHILD)) return;
     if (!GetClassNameA(h, cls, sizeof(cls)) || lstrcmpA(cls, "ThunderRT6FormDC")) return;
     if (IsIconic(h) || !GetWindowRect(h, &r)) return;
     w = r.right - r.left; hh = r.bottom - r.top;
     if (w <= 0 || hh <= 0) return;
-    if (MonitorFromRect(&r, MONITOR_DEFAULTTONULL)) {
+    if (strip_reachable(&r)) {
         // A form on screen that is not owned by another form (its owner is the hidden ThunderRT6Main window, or none): the main form.
         // With several, the largest one counts; a stale one (gone, hidden, minimized) is replaced.
         o = GetWindow(h, GW_OWNER);
@@ -1944,9 +1961,11 @@ static void rescue_offscreen(HWND h)
     wc[0] = 0; GetWindowTextW(h, wc, 24); w2u(cap, sizeof(cap), wc);
     wsprintfA(line, "'%s' %d,%d %dx%d -> %d,%d %dx%d", cap, r.left, r.top, r.right - r.left, r.bottom - r.top, x, y, w, hh);
     busy = TRUE;
-    SetWindowPos(h, NULL, x, y, w, hh, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    ok = SetWindowPos(h, NULL, x, y, w, hh, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    err = ok ? 0 : GetLastError();
     busy = FALSE;
-    logf("off-screen form moved back: %s %s %u\r\n", (DWORD)(UINT_PTR)cls, (DWORD)(UINT_PTR)line, 0);
+    if (ok) logf("off-screen form moved back: %s %s %u\r\n", (DWORD)(UINT_PTR)cls, (DWORD)(UINT_PTR)line, 0);
+    else logf("off-screen form not moved (error %u): %s %s\r\n", err, (DWORD)(UINT_PTR)cls, (DWORD)(UINT_PTR)line);
 }
 
 static void patch_vb_screen(void)

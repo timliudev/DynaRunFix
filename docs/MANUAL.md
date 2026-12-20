@@ -568,9 +568,9 @@ both through Locale Emulator. Windows XP and auto-hide / multi-monitor setups no
 DynaRun saves each form's position and restores it when the form opens. After a monitor layout change (for example a
 second monitor left of the primary one that was later removed) the saved position can lie outside every monitor: the
 form opens, but nobody can see it, and the menu entry looks as if it did nothing (seen with the file-open form).
-`dynafix.dll` checks each top-level DynaRun form when it is shown. If its window meets no monitor at all, it is moved,
+`dynafix.dll` checks each top-level DynaRun form when it is shown. If its title bar cannot be grabbed (the top strip of the window, caption plus frame, is less than 48 px wide or 8 px high on any monitor), it is moved,
 same size, to the middle of the work area of the monitor of its owner form (else the main form, else the primary
-monitor); it is made smaller only if it is larger than that work area. A form that is at least partly visible is not touched.
+monitor); it is made smaller only if it is larger than that work area. A form whose title bar can still be grabbed is not touched, even if most of it is off screen.
 Nothing is written to the registry: DynaRun saves the new position itself when the form closes, so the problem is gone
 for good. The log shows `off-screen form moved back: ThunderRT6FormDC '<caption>' -1486,40 991x600 -> 480,300 991x600`
 (old and new window rectangle). `DYNAFIX_ONSCREEN=0` switches it off.
@@ -1130,8 +1130,8 @@ DynaRun 的狀態列(紀錄模式、日期、時間)。這是 DynaRun 原本的�
 
 DynaRun 會記住每個表單的位置,下次開啟時還原。更換螢幕配置後(例如主螢幕左邊的第二台螢幕後來被拿掉),記住的位置可能落在所有螢幕之外:
 表單其實開了,但看不到,選單點了像是沒反應(開啟檔案的表單發生過)。`dynafix.dll` 在 DynaRun 的頂層表單顯示時檢查它:
-若視窗與任何螢幕都沒有交集,就把它(大小不變)移到擁有者表單所在螢幕的工作區中央(沒有則用主表單所在的螢幕,再沒有則用主螢幕);
-只有比該工作區還大時才縮小。只要有一部分看得到的表單就不動。不寫登錄檔:表單關閉時 DynaRun 自己會存下新位置,問題就此消失。
+若視窗頂端的標題列區(標題列加框線高度)在螢幕上的部分不足 48 px 寬或 8 px 高、抓不到標題列,就把它(大小不變)移到擁有者表單所在螢幕的工作區中央(沒有則用主表單所在的螢幕,再沒有則用主螢幕);
+只有比該工作區還大時才縮小。標題列還抓得到的表單就不動(即使大部分在螢幕外)。不寫登錄檔:表單關閉時 DynaRun 自己會存下新位置,問題就此消失。
 log 會出現 `off-screen form moved back: ThunderRT6FormDC '<標題>' -1486,40 991x600 -> 480,300 991x600`(舊與新的視窗位置)。
 `DYNAFIX_ONSCREEN=0` 可關閉。
 
