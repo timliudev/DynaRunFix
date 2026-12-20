@@ -1894,7 +1894,7 @@ static BOOL is_main_form(HWND h, BOOL any)
 // ---- pull a form that is entirely outside every monitor back on screen ----
 // DynaRun restores each form's saved Left/Top (VB6 registry settings). After a monitor layout change the saved position can lie
 // outside every monitor (negative coordinates of a monitor that is gone), and the form then opens invisibly. When a top-level
-// VB form has just been shown and cannot be reached (its title-bar strip, see on_screen_strip, is not on any monitor), it is moved (same size, shrunk only if larger than the work area)
+// VB form has just been shown and cannot be reached (its title-bar strip, see strip_reachable, is not on any monitor), it is moved (same size, shrunk only if larger than the work area)
 // to the middle of the work area of the monitor of its owner, else of the main form, else the primary one. Every VB form is owned by the
 // hidden zero-size ThunderRT6Main window; the main form is a form owned by that (or by nothing), a dialog is owned by a form. Windows whose
 // title bar can still be grabbed are left alone. Nothing is written to the registry: DynaRun saves the new position itself when the form unloads.
