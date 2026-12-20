@@ -2,6 +2,12 @@
 
 [繁體中文在下方](#更新紀錄)
 
+## v1.8.1 — unreleased
+
+Fixed:
+
+- **A DynaRun form that opened outside every monitor** (saved position from a removed or moved monitor, for example `frmFileOpen` at -1486 px: the menu entry seemed to do nothing, also after a restart). When a top-level DynaRun form (`ThunderRT6FormDC`) is shown and its title bar cannot be grabbed (the top strip of the window, caption plus frame, is less than 48 px wide or 8 px high on every monitor; for example Left=-990 with width 991 leaves 1 px), `dynafix.dll` moves it, same size (shrunk only if larger), to the middle of the work area of its owner's monitor, else the main form's, else the primary monitor. Forms whose title bar can still be grabbed, minimized and maximized forms are left alone. If the move fails the log says `off-screen form not moved (error <n>): ...`. Nothing is written to the registry (DynaRun saves the new position when the form closes). Log line: `off-screen form moved back: ThunderRT6FormDC '<caption>' <old rect> -> <new rect>`. `DYNAFIX_ONSCREEN=0` switches it off.
+
 ## v1.8.0 — 2026-10-18
 
 Added (setup wizard):
@@ -531,6 +537,12 @@ Changed and fixed (after a review of v1.4.0):
 ---
 
 ## 更新紀錄
+
+### v1.8.1 — 尚未發布
+
+修正:
+
+- **DynaRun 表單開在所有螢幕之外**(記住的位置來自被移除或移動的螢幕,例如 `frmFileOpen` 在 -1486 px:選單點了像沒反應,重開也一樣)。當 DynaRun 的頂層表單(`ThunderRT6FormDC`)顯示、且視窗頂端的標題列區(標題列加框線高度)在螢幕上不足 48 px 寬或 8 px 高、抓不到標題列時(例如 Left=-990、寬 991 只剩 1 px),`dynafix.dll` 把它(大小不變,比工作區大才縮小)移到擁有者所在螢幕的工作區中央,沒有則用主表單所在螢幕,再沒有則用主螢幕。標題列還抓得到、最小化和最大化的表單不動。移動失敗時 log 寫 `off-screen form not moved (error <n>): ...`。不寫登錄檔(表單關閉時 DynaRun 自己存下新位置)。log 行:`off-screen form moved back: ThunderRT6FormDC '<標題>' <舊位置> -> <新位置>`。`DYNAFIX_ONSCREEN=0` 可關閉。
 
 ### v1.8.0 — 2026-10-18
 
