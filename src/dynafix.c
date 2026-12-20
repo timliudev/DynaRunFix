@@ -1914,7 +1914,7 @@ static void rescue_offscreen(HWND h)
     RECT r, wa, mon; HMONITOR m = NULL; HWND o; int w, hh, x, y; char cls[32], cap[48], line[200]; WCHAR wc[24];
     if (!g_onscreen || busy || (GetWindowLongA(h, GWL_STYLE) & WS_CHILD)) return;
     if (!GetClassNameA(h, cls, sizeof(cls)) || lstrcmpA(cls, "ThunderRT6FormDC")) return;
-    if (IsIconic(h) || IsZoomed(h) || !GetWindowRect(h, &r)) return;
+    if (IsIconic(h) || !GetWindowRect(h, &r)) return;
     w = r.right - r.left; hh = r.bottom - r.top;
     if (w <= 0 || hh <= 0) return;
     if (MonitorFromRect(&r, MONITOR_DEFAULTTONULL)) {
@@ -1929,6 +1929,7 @@ static void rescue_offscreen(HWND h)
         }
         return;
     }
+    if (IsZoomed(h)) return;   // a maximized form is never moved
     // the owner's monitor, if the owner is a visible VB form with a real size (the hidden zero-size ThunderRT6Main is skipped)
     o = GetWindow(h, GW_OWNER);
     if (o && is_vbform(o) && IsWindowVisible(o) && !IsIconic(o) && GetWindowRect(o, &mon) && mon.right > mon.left && mon.bottom > mon.top)
