@@ -1780,13 +1780,16 @@ static void set_ui_font(HWND h, HFONT f, LPARAM redraw)
     g_settingfont = FALSE;
 }
 
-static void rescue_offscreen(HWND h);
+static void rescue_arm(HWND h);
+
+#define P_RESC "dynafix.r"   // this show of the form already had its rescue window (see rescue_arm)
 
 static LRESULT CALLBACK RetProc(int code, WPARAM w, LPARAM l)
 {
     if (code == HC_ACTION) {
         CWPRETSTRUCT *c = (CWPRETSTRUCT *)l;
-        if (c->message == WM_SHOWWINDOW && c->wParam) rescue_offscreen(c->hwnd);
+        if (c->message == WM_SHOWWINDOW) { if (c->wParam) rescue_arm(c->hwnd); else RemovePropA(c->hwnd, P_RESC); }
+        if (c->message == WM_ACTIVATE && LOWORD(c->wParam) != WA_INACTIVE && !GetPropA(c->hwnd, P_RESC)) rescue_arm(c->hwnd);
         if (c->message == WM_SETFONT && c->wParam && !g_fontoff) set_ui_font(c->hwnd, (HFONT)c->wParam, c->lParam);
     }
     return CallNextHookEx(NULL, code, w, l);
@@ -1893,12 +1896,15 @@ static BOOL is_main_form(HWND h, BOOL any)
 
 // ---- pull a form that is entirely outside every monitor back on screen ----
 // DynaRun restores each form's saved Left/Top (VB6 registry settings). After a monitor layout change the saved position can lie
-// outside every monitor (negative coordinates of a monitor that is gone), and the form then opens invisibly. When a top-level
-// VB form has just been shown and cannot be reached (its title-bar strip, see strip_reachable, is not on any monitor), it is moved (same size, shrunk only if larger than the work area)
+// outside every monitor (negative coordinates of a monitor that is gone), and the form then opens invisibly. The form is still at
+// its old position at WM_SHOWWINDOW: DynaRun applies the saved Left/Top a few tens of ms after the show. So a show (or, for a form
+// shown without that message, its activation) only opens a short rescue window: a timer on the GUI thread checks the form after
+// about 100 ms and again after about 500 ms, never while the user is dragging it, and not at all after that (a form that DynaRun
+// or the user moves later is left where it is). When a top-level VB form then cannot be reached (its title-bar strip, see strip_reachable, is not on any monitor), it is moved (same size, shrunk only if larger than the work area)
 // to the middle of the work area of the monitor of its owner, else of the main form, else the primary one. Every VB form is owned by the
 // hidden zero-size ThunderRT6Main window; the main form is a form owned by that (or by nothing), a dialog is owned by a form. Windows whose
 // title bar can still be grabbed are left alone. Nothing is written to the registry: DynaRun saves the new position itself when the form unloads.
-// DYNAFIX_ONSCREEN=0 switches it off. Done after the show (RetProc): the form is moved with SetWindowPos, no WINDOWPOS is edited.
+// DYNAFIX_ONSCREEN=0 switches it off. The form is moved with SetWindowPos, no WINDOWPOS is edited.
 static BOOL g_onscreen = TRUE;
 static HWND g_mainform;
 
@@ -1966,6 +1972,43 @@ static void rescue_offscreen(HWND h)
     busy = FALSE;
     if (ok) logf("off-screen form moved back: %s %s %u\r\n", (DWORD)(UINT_PTR)cls, (DWORD)(UINT_PTR)line, 0);
     else logf("off-screen form not moved (error %u): %s %s\r\n", err, (DWORD)(UINT_PTR)cls, (DWORD)(UINT_PTR)line);
+}
+
+#define RESCUE_FIRST 100   // ms after the show: first check, also the timer period
+#define RESCUE_LAST  500   // ms after the show: last check
+
+static struct { HWND h; DWORD t0; BOOL checked; } g_resc[16];   // forms in their rescue window (GUI thread only)
+static UINT_PTR g_resctimer;
+
+static void CALLBACK rescue_tick(HWND unused, UINT m, UINT_PTR id, DWORD t)
+{
+    GUITHREADINFO gi; BOOL moving; DWORD now = GetTickCount(); int i, left = 0;
+    gi.cbSize = sizeof(gi);
+    moving = GetGUIThreadInfo(GetCurrentThreadId(), &gi) && (gi.flags & GUI_INMOVESIZE);
+    for (i = 0; i < ARRAYSIZE(g_resc); i++) {
+        HWND h = g_resc[i].h;
+        if (!h) continue;
+        if (!IsWindow(h) || !IsWindowVisible(h) || (moving && gi.hwndMoveSize == h)) g_resc[i].h = NULL;   // gone, or the user has it
+        else if (!moving && now - g_resc[i].t0 >= (DWORD)(g_resc[i].checked ? RESCUE_LAST : RESCUE_FIRST)) {
+            if (g_resc[i].checked) g_resc[i].h = NULL; else g_resc[i].checked = TRUE;
+            rescue_offscreen(h);
+        }
+    }
+    for (i = 0; i < ARRAYSIZE(g_resc); i++) if (g_resc[i].h) left++;
+    if (!left && g_resctimer) { KillTimer(NULL, g_resctimer); g_resctimer = 0; }
+}
+
+// Open (or restart) the rescue window of a top-level VB form. With the table full, the oldest entry gives way.
+static void rescue_arm(HWND h)
+{
+    DWORD now = GetTickCount(); int i, k = -1;
+    if (!g_onscreen || (GetWindowLongA(h, GWL_STYLE) & WS_CHILD) || !is_vbform(h)) return;
+    for (i = 0; i < ARRAYSIZE(g_resc) && k < 0; i++) if (g_resc[i].h == h) k = i;
+    for (i = 0; i < ARRAYSIZE(g_resc) && k < 0; i++) if (!g_resc[i].h) k = i;
+    if (k < 0) for (k = 0, i = 1; i < ARRAYSIZE(g_resc); i++) if (now - g_resc[i].t0 > now - g_resc[k].t0) k = i;
+    g_resc[k].h = h; g_resc[k].t0 = now; g_resc[k].checked = FALSE;
+    SetPropA(h, P_RESC, (HANDLE)1);
+    if (!g_resctimer) g_resctimer = SetTimer(NULL, 0, RESCUE_FIRST, rescue_tick);
 }
 
 static void patch_vb_screen(void)
@@ -2170,7 +2213,7 @@ static void cwp_work(CWPSTRUCT *c)
         else if (c->message == WM_GETMINMAXINFO) { if (is_main_form(c->hwnd, FALSE)) fit_minmax(c->hwnd, (MINMAXINFO *)c->lParam); }
         else if (c->message == WM_WINDOWPOSCHANGING) { if (is_main_form(c->hwnd, FALSE)) subclass_form(c->hwnd); }
         else if (c->message == WM_ACTIVATE && LOWORD(c->wParam) != WA_INACTIVE) sweep_fonts(c->hwnd);
-        else if (c->message == WM_NCDESTROY) { RemovePropA(c->hwnd, P_W); RemovePropA(c->hwnd, P_L); RemovePropA(c->hwnd, P_DUP); RemovePropA(c->hwnd, P_SWEPT); }
+        else if (c->message == WM_NCDESTROY) { RemovePropA(c->hwnd, P_W); RemovePropA(c->hwnd, P_L); RemovePropA(c->hwnd, P_DUP); RemovePropA(c->hwnd, P_SWEPT); RemovePropA(c->hwnd, P_RESC); }
     }
 }
 
